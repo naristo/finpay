@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FinPay sandbox</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,640&family=Outfit:wght@380;500;600;700&display=swap" rel="stylesheet" />
+    <script src="/rum-config.js"></script>
+    <script>
+      (function () {
+        var rum = window.FINPAY_RUM;
+        if (!rum || !rum.token || !rum.realm) return;
+        var script = document.createElement("script");
+        script.src = "https://cdn.signalfx.com/o11y-gdi-rum/latest/splunk-otel-web.js";
+        script.crossOrigin = "anonymous";
+        script.onload = function () {
+          if (!window.SplunkRum) return;
+          window.SplunkRum.init({
+            realm: rum.realm,
+            rumAccessToken: rum.token,
+            applicationName: "finpay-frontend",
+            deploymentEnvironment: "naristo-finpay"
+          });
+        };
+        document.head.appendChild(script);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

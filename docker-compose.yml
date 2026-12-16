@@ -1,0 +1,138 @@
+name: finpay
+
+x-otel-environment: &otel-environment
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_PROPAGATORS: tracecontext,baggage
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment=naristo-finpay,service.version=1.0.0
+
+services:
+  otel-collector:
+    build: ./deploy/otel-collector
+    environment:
+      SPLUNK_ACCESS_TOKEN: ${SPLUNK_ACCESS_TOKEN:-}
+      SPLUNK_REALM: ${SPLUNK_REALM:-}
+    networks:
+      - finpay
+
+  fund-transfer:
+    build: ./services/fund-transfer
+    environment:
+      <<: *otel-environment
+      OTEL_SERVICE_NAME: fund-transfer
+      OTEL_TRACES_SAMPLER: rules
+      OTEL_TRACES_SAMPLER_ARG: drop=/health;fallback=parentbased_always_on
+      PORT: "8081"
+      BALANCE_SERVICE_URL: http://balance-service:8082
+      ACCOUNT_SERVICE_URL: http://account-checking:8083
+    ports:
+      - "8081:8081"
+    depends_on:
+      - otel-collector
+    networks:
+      - finpay
+
+  balance-service:
+    build: ./services/balance-service
+    environment:
+      <<: *otel-environment
+      OTEL_SERVICE_NAME: balance-service
+      SPLUNK_METRICS_ENABLED: "true"
+      PORT: "8082"
+    ports:
+      - "8082:8082"
+    depends_on:
+      - otel-collector
+    networks:
+      - finpay
+
+  account-checking:
+    build: ./services/account-checking
+    environment:
+      <<: *otel-environment
+      OTEL_SERVICE_NAME: account-checking
+      PORT: "8083"
+    ports:
+      - "8083:8083"
+    depends_on:
+      - otel-collector
+    networks:
+      - finpay
+
+  ai-assistant:
+    build: ./services/ai-assistant
+    environment:
+      <<: *otel-environment
+      OTEL_SERVICE_NAME: ai-assistant
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=naristo-finpay,service.version=1.0.0,splunk_ao.project.name=${SPLUNK_AO_PROJECT:-finpay},splunk_ao.agentstream.name=${SPLUNK_AO_AGENT_STREAM:-banking-assistant}
+      OTEL_PYTHON_EXCLUDED_URLS: /health
+      PORT: "8084"
+      BALANCE_SERVICE_URL: http://balance-service:8082
+      FUND_TRANSFER_URL: http://fund-transfer:8081
+      ACCOUNT_SERVICE_URL: http://account-checking:8083
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
+      LM_STUDIO_API_KEY: ${LM_STUDIO_API_KEY:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8084:8084"
+    depends_on:
+      - otel-collector
+      - balance-service
+      - fund-transfer
+      - account-checking
+    networks:
+      - finpay
+
+  gateway:
+    build: ./services/gateway
+    environment:
+      <<: *otel-environment
+      OTEL_SERVICE_NAME: gateway
+      SPLUNK_METRICS_ENABLED: "true"
+      PORT: "8080"
+      FUND_TRANSFER_URL: http://fund-transfer:8081
+      BALANCE_SERVICE_URL: http://balance-service:8082
+      ACCOUNT_SERVICE_URL: http://account-checking:8083
+      AI_SERVICE_URL: http://ai-assistant:8084
+    ports:
+      - "8080:8080"
+    depends_on:
+      - otel-collector
+      - fund-transfer
+      - balance-service
+      - account-checking
+      - ai-assistant
+    networks:
+      - finpay
+
+  frontend:
+    build: ./frontend
+    environment:
+      SPLUNK_REALM: ${SPLUNK_REALM:-}
+      SPLUNK_RUM_ACCESS_TOKEN: ${SPLUNK_RUM_ACCESS_TOKEN:-}
+    ports:
+      - "3010:3000"
+    depends_on:
+      - gateway
+    networks:
+      - finpay
+
+networks:
+  finpay:
+    name: finpay
