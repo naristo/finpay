@@ -254,7 +254,7 @@ def faq_reply(language: str, message: str) -> dict:
     elif "biaya" in lowered or "fee" in lowered:
         reply = "Biaya sandbox: BI-Fast Rp 2.500, Real-time Online Rp 6.500. Biaya hanya dipotong jika status settlement ACSC." if language == "id" else "Sandbox fees: BI-Fast Rp 2.500, Real-time Online Rp 6.500. The fee is debited only when settlement status is ACSC."
     else:
-        reply = "BI-Fast adalah simulasi transfer instan (ISO 20022 pacs.008) dengan biaya Rp 2.500. Real-time Online adalah jalur cadangan dengan biaya Rp 6.500. Keduanya hanya menggerakkan ledger sandbox." if language == "id" else "BI-Fast here is an instant pacs.008-style transfer with a Rp 2.500 sandbox fee. Real-time Online is the fallback rail at Rp 6.500. Both move only the in-memory ledger."
+        reply = "BI-Fast adalah simulasi transfer instan (ISO 20022 pacs.008) dengan biaya Rp 2.500. Real-time Online adalah jalur cadangan dengan biaya Rp 6.500. Keduanya hanya menggerakkan ledger sandbox." if language == "id" else "BI-Fast here is an instant pacs.008-style transfer with a Rp 2.500 sandbox fee. Real-time Online is the fallback rail at Rp 6.500. Both move only the sandbox ledger."
     return {"intent": "FAQ", "language": language, "reply": reply, "suggestedAction": {"type": "NONE", "payload": {}}, "entities": None}
 
 

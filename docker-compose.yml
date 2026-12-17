@@ -8,8 +8,25 @@ x-otel-environment: &otel-environment
   OTEL_LOGS_EXPORTER: otlp
   OTEL_PROPAGATORS: tracecontext,baggage
   OTEL_RESOURCE_ATTRIBUTES: deployment.environment=naristo-finpay,service.version=1.0.0
+  OTEL_TRACES_SAMPLER: always_on
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finpay}
+      POSTGRES_DB: finpay
+    volumes:
+      - finpay-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d finpay"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - finpay
+
   otel-collector:
     build: ./deploy/otel-collector
     environment:
@@ -23,15 +40,19 @@ services:
     environment:
       <<: *otel-environment
       OTEL_SERVICE_NAME: fund-transfer
-      OTEL_TRACES_SAMPLER: rules
-      OTEL_TRACES_SAMPLER_ARG: drop=/health;fallback=parentbased_always_on
       PORT: "8081"
       BALANCE_SERVICE_URL: http://balance-service:8082
       ACCOUNT_SERVICE_URL: http://account-checking:8083
+      DATABASE_URL: jdbc:postgresql://postgres:5432/finpay
+      DATABASE_USER: finpay
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-finpay}
     ports:
       - "8081:8081"
     depends_on:
-      - otel-collector
+      otel-collector:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     networks:
       - finpay
 
@@ -42,10 +63,18 @@ services:
       OTEL_SERVICE_NAME: balance-service
       SPLUNK_METRICS_ENABLED: "true"
       PORT: "8082"
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: finpay
+      DATABASE_USER: finpay
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-finpay}
     ports:
       - "8082:8082"
     depends_on:
-      - otel-collector
+      otel-collector:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     networks:
       - finpay
 
@@ -67,11 +96,11 @@ services:
     environment:
       <<: *otel-environment
       OTEL_SERVICE_NAME: ai-assistant
-      OTEL_PYTHON_EXCLUDED_URLS: /health
       SPLUNK_AO_REALM: ${SPLUNK_REALM:-}
       SPLUNK_AO_O11Y_TOKEN: ${SPLUNK_ACCESS_TOKEN:-}
       SPLUNK_AO_PROJECT: ${SPLUNK_AO_PROJECT:-finpay}
       SPLUNK_AO_AGENT_STREAM: ${SPLUNK_AO_AGENT_STREAM:-banking-assistant}
+      SPLUNK_AO_O11Y_API_TOKEN: ${SPLUNK_AO_O11Y_API_TOKEN:-}
       PORT: "8084"
       BALANCE_SERVICE_URL: http://balance-service:8082
       FUND_TRANSFER_URL: http://fund-transfer:8081
@@ -139,3 +168,6 @@ services:
 networks:
   finpay:
     name: finpay
+
+volumes:
+  finpay-db:

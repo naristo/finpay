@@ -1,10 +1,10 @@
 import express from "express";
 import { createChaos } from "./chaos.js";
-import { createStore } from "./store.js";
+import { openStore } from "./store.js";
 
 const port = Number(process.env.PORT || 8082);
 const chaos = createChaos();
-const store = createStore();
+const store = await openStore();
 const app = express();
 
 app.disable("x-powered-by");

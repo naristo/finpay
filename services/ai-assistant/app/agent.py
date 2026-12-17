@@ -3,6 +3,7 @@ import json
 import httpx
 from opentelemetry.trace import SpanKind
 
+from app.agent_control import BLOCKED_REPLY, begin_trace, finish_trace, review_reply, review_tool
 from app.assistant import answer
 from app.config import Settings
 from app.genai import assistant_message, chat_messages, documents, provider_name, record_usage, span, user_message
@@ -16,6 +17,22 @@ MAX_ROUNDS = 3
 
 
 async def respond(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    knowledge: KnowledgeBase,
+    message: str,
+    account_number: str,
+    context: dict | None,
+    history: list | None,
+) -> dict:
+    begin_trace(message)
+    try:
+        return await _respond(client, settings, knowledge, message, account_number, context, history)
+    finally:
+        finish_trace()
+
+
+async def _respond(
     client: httpx.AsyncClient,
     settings: Settings,
     knowledge: KnowledgeBase,
@@ -82,7 +99,6 @@ async def respond(
                     chat_span.set_attribute("gen_ai.request.model", llm._model or model_name)
                     record_usage(chat_span, usage)
                     reply = str(completion.get("content") or "").strip()
-                    chat_span.set_attribute("gen_ai.output.messages", assistant_message(reply))
                 calls = completion.get("tool_calls") if allow_tools else None
                 if not isinstance(calls, list) or not calls:
                     break
@@ -111,17 +127,23 @@ async def respond(
                             result = await tools.run(name, arguments)
                         except (httpx.HTTPError, TypeError, ValueError) as exc:
                             result = {"error": exc.__class__.__name__, "message": "The sandbox tool could not finish."}
-                        tool_span.set_attribute("gen_ai.tool.call.result", json.dumps(result)[:4000])
+                        encoded = json.dumps(result)[:3500]
+                        guarded = await review_tool(encoded)
+                        if guarded != encoded:
+                            result = {"blocked": True, "message": "This tool result was held by a control."}
+                            encoded = guarded
+                        tool_span.set_attribute("gen_ai.tool.call.result", encoded[:4000])
                     used.append(name)
                     tool_results.append({"name": name, "result": result})
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call_id,
-                        "content": json.dumps(result)[:3500],
+                        "content": encoded,
                     })
                 reply = ""
             if not reply:
                 raise LlmError("empty completion")
+            reply = await enforce_reply(llm, messages, reply)
         except (LlmError, httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             fallback = await rules_result(client, message, account_number, context, settings.provider, sources, used)
             fallback["mode"] = "rules"
@@ -164,6 +186,19 @@ async def rules_result(client, message, account_number, context, provider, sourc
     result["sources"] = sources if result.get("intent") in {"FAQ", "TRANSACTION_STATUS", "HELP"} else []
     result["tools"] = tools
     return result
+
+
+async def enforce_reply(llm: LlmClient, messages: list[dict], reply: str) -> str:
+    text, instruction = await review_reply(reply)
+    if not instruction:
+        return text
+    messages.append({"role": "system", "content": instruction})
+    completion, _usage = await llm.complete(messages, None)
+    revised = str(completion.get("content") or "").strip()
+    text, instruction = await review_reply(revised)
+    if instruction or not text:
+        return BLOCKED_REPLY
+    return text
 
 
 def choose_action(tool_action: dict | None, rules_action: dict | None) -> dict:

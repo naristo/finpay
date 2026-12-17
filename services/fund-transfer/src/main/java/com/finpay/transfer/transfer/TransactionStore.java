@@ -1,56 +1,124 @@
 package com.finpay.transfer.transfer;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 @Component
 public class TransactionStore {
 
-    private final Deque<TransferReceipt> recent = new ArrayDeque<>();
-    private final Map<String, TransferReceipt> byId = new LinkedHashMap<>();
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
 
-    public TransactionStore() {
-        reset();
+    public TransactionStore(JdbcTemplate jdbc, ObjectMapper mapper) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+        ensureSchema();
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM transfers", Integer.class);
+        if (count == null || count == 0) {
+            seed().forEach(this::save);
+        }
     }
 
     public synchronized int reset() {
-        byId.clear();
-        recent.clear();
+        jdbc.update("DELETE FROM transfers");
         List<TransferReceipt> seeds = seed();
         seeds.forEach(this::save);
         return seeds.size();
     }
 
     public synchronized void save(TransferReceipt receipt) {
-        byId.put(receipt.getTransactionId(), receipt);
-        recent.removeIf(item -> item.getTransactionId().equals(receipt.getTransactionId()));
-        recent.addFirst(receipt);
-        while (recent.size() > 200) {
-            TransferReceipt dropped = recent.removeLast();
-            if (recent.stream().noneMatch(item -> item.getTransactionId().equals(dropped.getTransactionId()))) {
-                byId.remove(dropped.getTransactionId());
-            }
-        }
+        String createdAt = receipt.getCreatedAt() == null || receipt.getCreatedAt().isBlank()
+                ? Instant.now().toString()
+                : receipt.getCreatedAt();
+        jdbc.update(
+                """
+                INSERT INTO transfers (transaction_id, source_account, created_at, receipt)
+                VALUES (?, ?, ?::timestamptz, ?::jsonb)
+                ON CONFLICT (transaction_id) DO UPDATE
+                SET source_account = EXCLUDED.source_account,
+                    created_at = EXCLUDED.created_at,
+                    receipt = EXCLUDED.receipt
+                """,
+                receipt.getTransactionId(),
+                receipt.getSourceAccount() == null ? "" : receipt.getSourceAccount(),
+                createdAt,
+                write(receipt)
+        );
+        jdbc.update(
+                """
+                DELETE FROM transfers
+                WHERE transaction_id IN (
+                    SELECT transaction_id FROM transfers
+                    ORDER BY created_at DESC
+                    OFFSET 200
+                )
+                """
+        );
     }
 
     public synchronized Optional<TransferReceipt> find(String id) {
-        return Optional.ofNullable(byId.get(id));
+        List<TransferReceipt> found = jdbc.query(
+                "SELECT receipt::text FROM transfers WHERE transaction_id = ?",
+                (rs, row) -> read(rs.getString(1)),
+                id
+        );
+        return found.stream().findFirst();
     }
 
     public synchronized List<TransferReceipt> recentFor(String accountNumber) {
-        return recent.stream()
-                .filter(item -> accountNumber.equals(item.getSourceAccount()))
-                .limit(50)
-                .toList();
+        return jdbc.query(
+                """
+                SELECT receipt::text FROM transfers
+                WHERE source_account = ?
+                ORDER BY created_at DESC
+                LIMIT 50
+                """,
+                (rs, row) -> read(rs.getString(1)),
+                accountNumber
+        );
+    }
+
+    private void ensureSchema() {
+        jdbc.execute(
+                """
+                CREATE TABLE IF NOT EXISTS transfers (
+                    transaction_id TEXT PRIMARY KEY,
+                    source_account TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    receipt JSONB NOT NULL
+                )
+                """
+        );
+        jdbc.execute(
+                """
+                CREATE INDEX IF NOT EXISTS transfers_source_created_idx
+                ON transfers (source_account, created_at DESC)
+                """
+        );
+    }
+
+    private String write(TransferReceipt receipt) {
+        try {
+            return mapper.writeValueAsString(receipt);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("transfer receipt could not be stored");
+        }
+    }
+
+    private TransferReceipt read(String json) {
+        try {
+            return mapper.readValue(json, TransferReceipt.class);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("transfer receipt could not be read");
+        }
     }
 
     private List<TransferReceipt> seed() {

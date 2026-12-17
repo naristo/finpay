@@ -13,6 +13,13 @@ account:
 spring:
   main:
     banner-mode: off
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      initialization-fail-timeout: 60000
   jackson:
     serialization:
       write-dates-as-timestamps: false

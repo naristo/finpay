@@ -92,9 +92,7 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(
-		otelgin.Middleware(serviceName(), otelgin.WithFilter(func(request *http.Request) bool {
-			return request.URL.Path != "/health"
-		})),
+		otelgin.Middleware(serviceName()),
 		gin.Recovery(),
 		cors(),
 	)

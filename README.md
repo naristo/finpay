@@ -1,6 +1,6 @@
 # FinPay sandbox
 
-A mobile payment-gateway demo: a phone UI talks to an API gateway, which fronts four rail services. Balances, inquiries, and transfers stay in memory. Nothing here moves real money.
+A mobile payment-gateway demo: a phone UI talks to an API gateway, which fronts four rail services. Balances and transfer receipts are stored in Postgres and survive a restart. Nothing here moves real money.
 
 ![FinPay phone](finapps-mobile.png)
 
@@ -43,16 +43,18 @@ docker compose up --build
 
 Open http://localhost:3010. Port 3010 is the phone UI so it does not collide with another local service already bound to 3000. The container itself still listens on 3000. The first Spring Boot image build downloads Maven dependencies and takes a few minutes. The gateway returns 502 until that container is up; refresh the phone after the fund-transfer log says it is listening.
 
+Postgres keeps every ledger posting and transfer receipt in the `finpay-db` volume. Restarting the containers does not clear them. **Reset demo ledger** restores the opening balances and the three seeded transfers. The database listens only on the Compose network. Set `POSTGRES_PASSWORD` to replace the local sandbox default.
+
 ## Splunk Observability Cloud
 
-Every service emits OpenTelemetry traces, metrics, and logs to the `otel-collector` container. The phone loads Splunk RUM only when a RUM token is present.
+Every service emits OpenTelemetry traces, metrics, and logs to the `otel-collector` container. Trace sampling is `always_on` on every service, including health checks. When `SPLUNK_ACCESS_TOKEN` and `SPLUNK_REALM` are set, the collector forwards every trace and metric to Observability Cloud. Logs stay in the collector log. The phone loads Splunk RUM only when a RUM token is present.
 
 | Service | Instrumentation |
 | --- | --- |
 | fund-transfer | Splunk OpenTelemetry Java agent 2.34.0 |
 | gateway, balance-service | `@splunk/otel` 4.14.0 |
 | account-checking | Splunk OpenTelemetry Go distro and Gin middleware |
-| ai-assistant | `splunk-opentelemetry` 2.14.0, `splunk-ao` 0.9.0 span processor, and GenAI spans for the assistant, model, retrieval, and tools |
+| ai-assistant | `splunk-opentelemetry` 2.14.0, `splunk-ao` 0.9.0 span processor, `agent-control-sdk` 8.17.2, and GenAI spans for the assistant, model, retrieval, and tools |
 | frontend | Splunk RUM, loaded only when configured |
 
 Without a token, the collector prints telemetry in its own log and does not call Splunk. To export, set these in `.env` and recreate the collector and frontend:
@@ -67,9 +69,11 @@ SPLUNK_RUM_ACCESS_TOKEN=
 
 The assistant emits Splunk Agent Observability spans: `invoke_agent banking-assistant`, `chat`, `retrieval`, and `execute_tool`. They use the OpenTelemetry GenAI attributes. `splunk-ao` attaches `SplunkAOSpanProcessor` to the OpenTelemetry provider and exports those spans to Observability Cloud. Compose maps `SPLUNK_REALM` to `SPLUNK_AO_REALM` and the ingest token to `SPLUNK_AO_O11Y_TOKEN`. Project and agent stream default to `finpay` and `banking-assistant` (`SPLUNK_AO_PROJECT` and `SPLUNK_AO_AGENT_STREAM`). Do not set `SPLUNK_AO_API_KEY` or `SPLUNK_AO_CONSOLE_URL` alongside the Cloud realm and token. Local collector traces remain visible with `docker compose logs otel-collector`.
 
+Agent Control reviews the assistant reply and each tool result before the customer sees them. The steps are `banking-assistant-llm` and `banking-tool`. Nothing in this repo masks account numbers. In Agent Observability, open the `banking-assistant` agent stream and add a post-stage control with selector path `output`. A regex such as `\b\d{10}\b`, or a PII check, can steer ("Mask account numbers and keep only the last four digits") or deny. A steer is sent back to the model once. A second steer, or a deny, is replaced with a fixed sentence that does not contain the match. If the control service cannot be reached, the sandbox still answers. The assistant calls `https://app.<realm>.observability.splunkcloud.com/ao/agent-control` with the Observability token on `X-SF-Token`. Set `SPLUNK_AO_O11Y_API_TOKEN` when the ingest token is not allowed to register agents. `GET /api/v1/assistant/status` includes `agentControl` and `agentControlDetail`.
+
 ## Run locally
 
-Use the same ports as the table above. Each service defaults to `localhost` for the others.
+Use the same ports as the table above. Each service defaults to `localhost` for the others. The balance service and fund transfer also need Postgres, with `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, and `DATABASE_PASSWORD` set. Fund transfer reads `DATABASE_URL`, `DATABASE_USER`, and `DATABASE_PASSWORD`.
 
 Run each block in its own terminal, from the repository root:
 
@@ -200,6 +204,6 @@ curl -s -X PUT http://localhost:8080/api/v1/debug/chaos \
 
 ## Security notes
 
-Service locations come from environment variables. The demo does not ship passwords, API keys, tokens, or certificates, and the ledger is not a database. An LLM key, when you add one, is read from `OPENAI_API_KEY`, `LM_STUDIO_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, or the standard AWS key variables, and is not written into source, compose defaults, or logs. Bedrock traffic goes only to `bedrock-runtime.<region>.amazonaws.com` with certificate verification left on. The Splunk ingest token is read from `SPLUNK_ACCESS_TOKEN` by the collector and, for Agent Observability export, by the assistant. It is not written into source or logs. The browser receives `SPLUNK_RUM_ACCESS_TOKEN`, which is a different token, and only when it matches a restricted character set. The collector checks the Splunk HTTPS certificate with the system trust store. The model URL is operator configuration, not something the chat user can set. Payment references are random UUIDs. Chaos sampling uses a non-cryptographic random roll; it is not a security control.
+Service locations come from environment variables. The demo does not ship cloud API keys, tokens, or certificates. The ledger is Postgres. Its password comes from `POSTGRES_PASSWORD`; Compose uses a local sandbox default and does not publish the database port. An LLM key, when you add one, is read from `OPENAI_API_KEY`, `LM_STUDIO_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, or the standard AWS key variables, and is not written into source, compose defaults, or logs. Bedrock traffic goes only to `bedrock-runtime.<region>.amazonaws.com` with certificate verification left on. The Splunk ingest token is read from `SPLUNK_ACCESS_TOKEN` by the collector and, for Agent Observability export, by the assistant. Agent Control uses that token, or `SPLUNK_AO_O11Y_API_TOKEN` when it is set, and does not write it into source or logs. The control URL is limited to `app.<realm>.observability.splunkcloud.com`. The browser receives `SPLUNK_RUM_ACCESS_TOKEN`, which is a different token, and only when it matches a restricted character set. The collector checks the Splunk HTTPS certificate with the system trust store. The model URL is operator configuration, not something the chat user can set. Payment references are random UUIDs. Chaos sampling uses a non-cryptographic random roll; it is not a security control.
 
 This is a local sandbox. The published ports do not authenticate callers.

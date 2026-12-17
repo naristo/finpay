@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.agent import respond
+from app.agent_control import enable, status
 from app.config import load_settings
 from app.hallucination import recent
 from app.llm import LlmClient
@@ -43,6 +44,7 @@ class ChatResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     attach()
+    enable()
     app.state.client = httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=3.0))
     app.state.settings = load_settings()
     app.state.knowledge = KnowledgeBase()
@@ -84,6 +86,8 @@ async def assistant_status() -> dict:
         "region": settings.region,
         "detail": settings.detail,
         "knowledge": [passage.source for passage in app.state.knowledge.passages],
+        "agentControl": status()["enabled"],
+        "agentControlDetail": status()["detail"],
     }
 
 
