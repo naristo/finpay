@@ -2,6 +2,10 @@
 
 A mobile payment-gateway demo: a phone UI talks to an API gateway, which fronts four rail services. Balances, inquiries, and transfers stay in memory. Nothing here moves real money.
 
+![FinPay phone](finapps-mobile.png)
+
+![FinPay command center](finapps-cc.png)
+
 ```
 finance-app-with-ai-assistant/
 ├── docker-compose.yml
