@@ -6,6 +6,7 @@ from opentelemetry.trace import SpanKind
 from app.assistant import answer
 from app.config import Settings
 from app.genai import assistant_message, chat_messages, documents, provider_name, record_usage, span, user_message
+from app.hallucination import observe
 from app.llm import LlmClient, LlmError
 from app.nlu import detect_intent, detect_language, parse_transfer
 from app.rag import KnowledgeBase
@@ -50,6 +51,7 @@ async def respond(
         if not settings.enabled:
             result = await rules_result(client, message, account_number, context, settings.provider, sources, [])
             agent_span.set_attribute("gen_ai.output.messages", assistant_message(result["reply"]))
+            agent_span.set_attribute("finpay.hallucination.detected", False)
             return result
 
         llm = LlmClient(settings, client)
@@ -60,6 +62,7 @@ async def respond(
             {"role": "user", "content": message},
         ]
         used: list[str] = []
+        tool_results: list[dict] = []
         reply = ""
         try:
             for round_index in range(MAX_ROUNDS):
@@ -110,6 +113,7 @@ async def respond(
                             result = {"error": exc.__class__.__name__, "message": "The sandbox tool could not finish."}
                         tool_span.set_attribute("gen_ai.tool.call.result", json.dumps(result)[:4000])
                     used.append(name)
+                    tool_results.append({"name": name, "result": result})
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call_id,
@@ -122,6 +126,7 @@ async def respond(
             fallback = await rules_result(client, message, account_number, context, settings.provider, sources, used)
             fallback["mode"] = "rules"
             agent_span.set_attribute("gen_ai.output.messages", assistant_message(fallback["reply"]))
+            agent_span.set_attribute("finpay.hallucination.detected", False)
             return fallback
 
         rules = None
@@ -146,6 +151,7 @@ async def respond(
             "provider": settings.provider,
             "sources": sources,
             "tools": used,
+            "hallucinations": observe(agent_span, reply, message, passages, tool_results, account_number),
         }
         agent_span.set_attribute("gen_ai.output.messages", assistant_message(reply))
         return result

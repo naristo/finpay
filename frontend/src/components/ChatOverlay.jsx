@@ -70,6 +70,7 @@ export default function ChatOverlay({ lastError, onClose, onExecute, onPrefill, 
         entities: data.entities,
         sources: data.sources,
         tools: data.tools,
+        hallucinations: data.hallucinations,
         mode: data.mode,
       }]);
     } catch (error) {
@@ -112,6 +113,9 @@ export default function ChatOverlay({ lastError, onClose, onExecute, onPrefill, 
             )}
             {message.tools?.length > 0 && (
               <p className="mt-1 text-[10px] text-cream/45">Tools: {message.tools.join(", ")}</p>
+            )}
+            {message.hallucinations?.length > 0 && (
+              <p className="mt-1 text-[10px] text-gold">Logged hallucination: {message.hallucinations.map((item) => item.kind.replaceAll("_", " ")).join(", ")}</p>
             )}
             {message.entities?.amount && (
               <p className="mt-1 text-[11px] text-cream/45">

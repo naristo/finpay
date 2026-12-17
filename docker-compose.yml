@@ -67,8 +67,11 @@ services:
     environment:
       <<: *otel-environment
       OTEL_SERVICE_NAME: ai-assistant
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=naristo-finpay,service.version=1.0.0,splunk_ao.project.name=${SPLUNK_AO_PROJECT:-finpay},splunk_ao.agentstream.name=${SPLUNK_AO_AGENT_STREAM:-banking-assistant}
       OTEL_PYTHON_EXCLUDED_URLS: /health
+      SPLUNK_AO_REALM: ${SPLUNK_REALM:-}
+      SPLUNK_AO_O11Y_TOKEN: ${SPLUNK_ACCESS_TOKEN:-}
+      SPLUNK_AO_PROJECT: ${SPLUNK_AO_PROJECT:-finpay}
+      SPLUNK_AO_AGENT_STREAM: ${SPLUNK_AO_AGENT_STREAM:-banking-assistant}
       PORT: "8084"
       BALANCE_SERVICE_URL: http://balance-service:8082
       FUND_TRANSFER_URL: http://fund-transfer:8081

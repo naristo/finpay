@@ -11,7 +11,6 @@ import TransferScreen, { emptyDraft } from "./components/TransferScreen";
 export default function App() {
   const [screen, setScreen] = useState("home");
   const [chatOpen, setChatOpen] = useState(false);
-  const [labOpen, setLabOpen] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [balance, setBalance] = useState(null);
   const [statement, setStatement] = useState([]);
   const [transfers, setTransfers] = useState([]);
@@ -82,11 +81,11 @@ export default function App() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col items-center gap-6 px-3 py-4 lg:flex-row lg:items-start lg:justify-center lg:px-6 lg:py-8">
+    <main className="flex min-h-screen flex-col gap-4 bg-[#070d18] px-3 py-4 xl:flex-row xl:items-start xl:px-5">
       <PhoneShell
         screen={screen}
         onScreen={setScreen}
-        onOpenLab={() => setLabOpen(true)}
+        onOpenLab={() => document.getElementById("command-center")?.scrollIntoView({ behavior: "smooth", block: "start" })}
         onOpenChat={() => setChatOpen(true)}
         overlay={chatOpen ? (
           <ChatOverlay
@@ -119,11 +118,7 @@ export default function App() {
         )}
       </PhoneShell>
 
-      {labOpen && (
-        <div className="fixed inset-0 z-40 overflow-auto bg-black/40 p-3 lg:static lg:z-auto lg:overflow-visible lg:bg-transparent lg:p-0">
-          <SimulatorPanel onClose={() => setLabOpen(false)} onResetApp={refresh} />
-        </div>
-      )}
+      <SimulatorPanel onResetApp={refresh} />
     </main>
   );
 }

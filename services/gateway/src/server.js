@@ -103,6 +103,7 @@ app.get("/api/v1/statement/:accountNumber", (req, res) => forward(req, res, bala
 app.post("/api/v1/account/inquire", (req, res) => forward(req, res, accountUrl));
 app.get("/api/v1/banks", (req, res) => forward(req, res, accountUrl));
 app.get("/api/v1/assistant/status", (req, res) => forward(req, res, aiUrl, 8000));
+app.get("/api/v1/assistant/hallucinations", (req, res) => forward(req, res, aiUrl, 8000));
 app.post("/api/v1/chat", (req, res) => forward(req, res, aiUrl, 90000));
 
 app.use((error, _req, res, _next) => {

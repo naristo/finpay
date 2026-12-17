@@ -48,7 +48,7 @@ Every service emits OpenTelemetry traces, metrics, and logs to the `otel-collect
 | fund-transfer | Splunk OpenTelemetry Java agent 2.34.0 |
 | gateway, balance-service | `@splunk/otel` 4.14.0 |
 | account-checking | Splunk OpenTelemetry Go distro and Gin middleware |
-| ai-assistant | `splunk-opentelemetry` 2.14.0 plus Agent Observability spans for the assistant, model, retrieval, and tools |
+| ai-assistant | `splunk-opentelemetry` 2.14.0, `splunk-ao` 0.9.0 span processor, and GenAI spans for the assistant, model, retrieval, and tools |
 | frontend | Splunk RUM, loaded only when configured |
 
 Without a token, the collector prints telemetry in its own log and does not call Splunk. To export, set these in `.env` and recreate the collector and frontend:
@@ -61,7 +61,7 @@ SPLUNK_RUM_ACCESS_TOKEN=
 
 `SPLUNK_REALM` is the short realm name, such as `us0` or `eu0`. Use an ingest token for `SPLUNK_ACCESS_TOKEN`. Use a separate RUM token for the browser. After a transfer or chat, the services appear in APM as `gateway`, `fund-transfer`, `balance-service`, `account-checking`, and `ai-assistant`, in the environment `naristo-finpay`. The browser RUM app uses the same environment name.
 
-The assistant also emits Splunk Agent Observability spans: `invoke_agent banking-assistant`, `chat`, `retrieval`, and `execute_tool`. They use the OpenTelemetry GenAI attributes and are routed with `splunk_ao.project.name` and `splunk_ao.agentstream.name` (`finpay` and `banking-assistant` unless you set `SPLUNK_AO_PROJECT` and `SPLUNK_AO_AGENT_STREAM`). Local-only traces are visible with `docker compose logs otel-collector`.
+The assistant emits Splunk Agent Observability spans: `invoke_agent banking-assistant`, `chat`, `retrieval`, and `execute_tool`. They use the OpenTelemetry GenAI attributes. `splunk-ao` attaches `SplunkAOSpanProcessor` to the OpenTelemetry provider and exports those spans to Observability Cloud. Compose maps `SPLUNK_REALM` to `SPLUNK_AO_REALM` and the ingest token to `SPLUNK_AO_O11Y_TOKEN`. Project and agent stream default to `finpay` and `banking-assistant` (`SPLUNK_AO_PROJECT` and `SPLUNK_AO_AGENT_STREAM`). Do not set `SPLUNK_AO_API_KEY` or `SPLUNK_AO_CONSOLE_URL` alongside the Cloud realm and token. Local collector traces remain visible with `docker compose logs otel-collector`.
 
 ## Run locally
 
@@ -196,6 +196,6 @@ curl -s -X PUT http://localhost:8080/api/v1/debug/chaos \
 
 ## Security notes
 
-Service locations come from environment variables. The demo does not ship passwords, API keys, tokens, or certificates, and the ledger is not a database. An LLM key, when you add one, is read from `OPENAI_API_KEY`, `LM_STUDIO_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, or the standard AWS key variables, and is not written into source, compose defaults, or logs. Bedrock traffic goes only to `bedrock-runtime.<region>.amazonaws.com` with certificate verification left on. The Splunk ingest token is read from `SPLUNK_ACCESS_TOKEN` by the collector only. The browser receives `SPLUNK_RUM_ACCESS_TOKEN`, which is a different token, and only when it matches a restricted character set. The collector checks the Splunk HTTPS certificate with the system trust store. The model URL is operator configuration, not something the chat user can set. Payment references are random UUIDs. Chaos sampling uses a non-cryptographic random roll; it is not a security control.
+Service locations come from environment variables. The demo does not ship passwords, API keys, tokens, or certificates, and the ledger is not a database. An LLM key, when you add one, is read from `OPENAI_API_KEY`, `LM_STUDIO_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, or the standard AWS key variables, and is not written into source, compose defaults, or logs. Bedrock traffic goes only to `bedrock-runtime.<region>.amazonaws.com` with certificate verification left on. The Splunk ingest token is read from `SPLUNK_ACCESS_TOKEN` by the collector and, for Agent Observability export, by the assistant. It is not written into source or logs. The browser receives `SPLUNK_RUM_ACCESS_TOKEN`, which is a different token, and only when it matches a restricted character set. The collector checks the Splunk HTTPS certificate with the system trust store. The model URL is operator configuration, not something the chat user can set. Payment references are random UUIDs. Chaos sampling uses a non-cryptographic random roll; it is not a security control.
 
 This is a local sandbox. The published ports do not authenticate callers.

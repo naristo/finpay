@@ -12,7 +12,7 @@ export default function PhoneShell({ screen, onScreen, onOpenLab, onOpenChat, ch
           <p className="text-sm text-cream/80">Demo wallet · BCA</p>
         </div>
         <button type="button" onClick={onOpenLab} className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-gold">
-          Dev lab
+          Center
         </button>
       </div>
       <div className="phone-scroll h-[calc(100%-148px)] overflow-y-auto px-4 pb-4">{children}</div>

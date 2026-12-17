@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 
 from app.agent import respond
 from app.config import load_settings
+from app.hallucination import recent
 from app.llm import LlmClient
+from app.otel_ao import attach
 from app.rag import KnowledgeBase
 
 
@@ -35,10 +37,12 @@ class ChatResponse(BaseModel):
     provider: str = "off"
     sources: list[dict] = Field(default_factory=list)
     tools: list[str] = Field(default_factory=list)
+    hallucinations: list[dict] = Field(default_factory=list)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    attach()
     app.state.client = httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=3.0))
     app.state.settings = load_settings()
     app.state.knowledge = KnowledgeBase()
@@ -58,6 +62,11 @@ app.add_middleware(
 @app.get("/health")
 def health() -> dict:
     return {"status": "UP", "service": "ai-assistant"}
+
+
+@app.get("/api/v1/assistant/hallucinations")
+def assistant_hallucinations() -> dict:
+    return {"events": recent()}
 
 
 @app.get("/api/v1/assistant/status")
